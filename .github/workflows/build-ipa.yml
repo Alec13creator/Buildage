@@ -79,6 +79,24 @@ jobs:
           echo "RÃ©pertoire projet : $PROJECT_DIR"
           ls "$PROJECT_DIR"
 
+      # ── Verrou de fin d'essai : compile TrialLock.m en dylib arm64 ──────────
+      # Compilée à part (PAS liée à l'app) ; AllApps Store l'embarque comme
+      # ressource puis l'injecte dans les apps signées des comptes en essai.
+      # Sûr pour les anciennes builds : si TrialLock.m est absent, on saute.
+      - name: Build trial-lock dylib
+        run: |
+          SRC=$(find project_src -name 'TrialLock.m' | head -n1)
+          if [ -z "$SRC" ]; then echo "TrialLock.m introuvable — étape ignorée"; exit 0; fi
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          OUT="$RUNNER_TEMP/TrialLock.dylib"
+          clang -dynamiclib -fobjc-arc \
+            -isysroot "$SDK" -arch arm64 -mios-version-min=17.0 \
+            -framework Foundation -framework UIKit \
+            -install_name @executable_path/Frameworks/TrialLock.dylib \
+            -o "$OUT" "$SRC"
+          echo "TRIAL_DYLIB=$OUT" >> "$GITHUB_ENV"
+          echo "TrialLock.dylib compilé : $OUT"
+
       - name: Extra dependencies (OpenSSL + zsign + mGBA)
         run: |
           DIR="${{ steps.detect.outputs.project_dir }}"
@@ -414,6 +432,23 @@ jobs:
             -sdk iphoneos -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO SWIFT_SUPPRESS_WARNINGS=YES \
             clean build 2>&1 | tee build.log
+
+      # ── Embarque la dylib de verrou d'essai dans le bundle d'AllApps Store ──
+      # Posée à la racine du .app (AllApps Store la lit via Bundle.main puis
+      # l'injecte dans les apps signées des comptes en essai). Scellée avec le
+      # reste du bundle quand le site signe AllApps Store. Même détection du
+      # .app que « Package IPA » ci-dessous (DerivedData, hors simulateur).
+      - name: Embed trial-lock dylib
+        run: |
+          APP=$(find DerivedData -name "*.app" -type d \
+            ! -path "*simulator*" ! -path "*iphonesimulator*" 2>/dev/null | head -1)
+          [ -z "$APP" ] && APP=$(find DerivedData -name "*.app" -type d 2>/dev/null | head -1)
+          if [ -n "$TRIAL_DYLIB" ] && [ -f "$TRIAL_DYLIB" ] && [ -n "$APP" ] && [ -d "$APP" ]; then
+            cp "$TRIAL_DYLIB" "$APP/TrialLock.dylib"
+            echo "TrialLock.dylib embarqué dans $APP"
+          else
+            echo "dylib ou .app absent — étape ignorée (APP=$APP, TRIAL_DYLIB=$TRIAL_DYLIB)"
+          fi
 
       - name: Package IPA
         run: |
