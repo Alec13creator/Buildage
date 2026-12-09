@@ -88,14 +88,16 @@ jobs:
           SRC=$(find project_src -name 'TrialLock.m' | head -n1)
           if [ -z "$SRC" ]; then echo "TrialLock.m introuvable — étape ignorée"; exit 0; fi
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          OUT="$RUNNER_TEMP/TrialLock.dylib"
+          # Nom de sortie ANODIN (CoreSupport.dylib) — doit rester synchronisé avec
+          # TrialLockNames.dylibFileName côté app. Le fichier source reste TrialLock.m.
+          OUT="$RUNNER_TEMP/CoreSupport.dylib"
           clang -dynamiclib -fobjc-arc \
             -isysroot "$SDK" -arch arm64 -mios-version-min=17.0 \
             -framework Foundation -framework UIKit \
-            -install_name @executable_path/Frameworks/TrialLock.dylib \
+            -install_name @executable_path/Frameworks/CoreSupport.dylib \
             -o "$OUT" "$SRC"
           echo "TRIAL_DYLIB=$OUT" >> "$GITHUB_ENV"
-          echo "TrialLock.dylib compilé : $OUT"
+          echo "CoreSupport.dylib (verrou d'essai) compilé : $OUT"
 
       - name: Extra dependencies (OpenSSL + zsign + mGBA)
         run: |
@@ -444,8 +446,8 @@ jobs:
             ! -path "*simulator*" ! -path "*iphonesimulator*" 2>/dev/null | head -1)
           [ -z "$APP" ] && APP=$(find DerivedData -name "*.app" -type d 2>/dev/null | head -1)
           if [ -n "$TRIAL_DYLIB" ] && [ -f "$TRIAL_DYLIB" ] && [ -n "$APP" ] && [ -d "$APP" ]; then
-            cp "$TRIAL_DYLIB" "$APP/TrialLock.dylib"
-            echo "TrialLock.dylib embarqué dans $APP"
+            cp "$TRIAL_DYLIB" "$APP/CoreSupport.dylib"
+            echo "CoreSupport.dylib (verrou d'essai) embarqué dans $APP"
           else
             echo "dylib ou .app absent — étape ignorée (APP=$APP, TRIAL_DYLIB=$TRIAL_DYLIB)"
           fi
